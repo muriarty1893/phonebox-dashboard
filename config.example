@@ -9,3 +9,6 @@ PHONEBOX_SERIAL=your-device-serial
 
 # Optional: extra ports to reverse, e.g. 8792 for the Watch Later hub
 # EXTRA_REVERSE="8792"
+
+# Optional: turn Tailscale on when the phone is plugged in
+# PHONEBOX_TAILSCALE=1

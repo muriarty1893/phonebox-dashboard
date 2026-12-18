@@ -50,6 +50,9 @@ on the computer first; this project depends on them.
   A watchdog returns audio to the laptop when the phone goes away.
 - **Self-healing USB** — the port race after boot is handled twice: the hook
   retries the reverse tunnels, and the server re-adds its own every 10 seconds.
+  The hook also keeps re-asserting them while the phone stays connected, because
+  the PhoneBox agent wipes `adb reverse` when it restarts or auto-updates. When
+  a tunnel had to be repaired, PhoneBox is relaunched so URL widgets reload.
 - **Optional Watch Later page** — plug in a second hub to browse a YouTube
   "Watch Later" list (separate project, see below).
 - **No external assets** — the widgets are single HTML files with inline CSS
@@ -250,6 +253,14 @@ adb -s "$(adb devices | awk 'NR==2 {print $1}')" reverse tcp:8791 tcp:8791
 
 The server's reverse keeper re-adds it every 10 seconds while the phone is
 connected; the hook also retries after plugging in.
+
+**The Watch Later page is blank or stuck after a PhoneBox update.**
+The PhoneBox agent on the phone wipes every `adb reverse` tunnel when it
+restarts or auto-updates, and PhoneBox keeps the failed URL widget cached. The
+hook re-adds the `EXTRA_REVERSE` tunnels within 10 seconds and relaunches
+PhoneBox when it had to repair one, so the page reloads by itself. Check
+`adb reverse --list` for `tcp:8792 tcp:8792`; if the agent is about to update,
+expect a brief flicker while the page comes back.
 
 **`adb` says `no permissions` or `insufficient permissions for device`.**
 The USB ACL usually settles a moment after plugging in. Restart the server and

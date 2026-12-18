@@ -174,6 +174,10 @@ cards stay at `--`, see the troubleshooting section in the README.
 
 The server also re-adds `tcp:8791` every 10 seconds while the phone is
 connected, so a tunnel lost during a USB hiccup recovers without replugging.
+The USB hook re-checks every tunnel from `EXTRA_REVERSE` on the same interval
+and relaunches PhoneBox when it had to repair one (the PhoneBox agent wipes
+`adb reverse` whenever it restarts or auto-updates), so the Watch Later page
+reloads instead of staying on its failed view.
 
 ## 6. Speaker bridge (optional)
 
