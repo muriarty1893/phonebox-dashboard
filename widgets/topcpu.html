@@ -1,0 +1,42 @@
+<style>
+  /* Top CPU, in PhoneBox's own style; a tap opens the Processes page */
+  html, body { margin: 0; height: 100%; background: transparent; font-family: Roboto, system-ui, sans-serif; color: #f4f4f5; overflow: hidden; cursor: pointer; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  #w { height: 100%; padding: 2px 4px; display: flex; flex-direction: column; }
+  .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+  .title { font-weight: 700; letter-spacing: .12em; font-size: 13px; color: #f472b6; text-transform: uppercase; white-space: nowrap; }
+  #total { font-weight: 700; letter-spacing: .08em; font-size: 13px; color: #f472b6; }
+  .more { margin-left: auto; font-size: 18px; color: #8a8a93; line-height: 1; }
+  #rows { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; }
+  .row { display: flex; align-items: center; gap: 10px; min-height: 0; }
+  .badge { flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #0b0b0c; }
+  .name { flex: 1; min-width: 0; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .count { color: #8a8a93; font-size: 13px; margin-left: 4px; }
+  .pct { flex: none; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+</style>
+<div id="w">
+  <div class="head"><span class="title">Top CPU</span><span id="total"></span><span class="more">›</span></div>
+  <div id="rows"></div>
+</div>
+<script>
+  const COLORS = ['#a78bfa', '#38bdf8', '#f472b6', '#fbbf24', '#34d399', '#fb923c', '#94a3b8', '#f87171', '#e879f9', '#22d3ee'];
+  const color = (name) => COLORS[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
+  const rows = document.getElementById('rows');
+  function rowsFit() { return Math.max(3, Math.floor((rows.clientHeight + 4) / 30)); }
+  async function refresh() {
+    try {
+      const d = await (await fetch('http://127.0.0.1:8791/procs', { cache: 'no-store' })).json();
+      document.getElementById('total').textContent = '(' + Math.round(d.total) + '%)';
+      rows.replaceChildren(...d.apps.slice(0, rowsFit()).map((a) => {
+        const r = document.createElement('div'); r.className = 'row';
+        const b = document.createElement('span'); b.className = 'badge'; b.style.background = color(a.name); b.textContent = a.name[0].toUpperCase();
+        const n = document.createElement('span'); n.className = 'name'; n.textContent = a.name;
+        if (a.count > 1) { const c = document.createElement('span'); c.className = 'count'; c.textContent = '×' + a.count; n.append(c); }
+        const p = document.createElement('span'); p.className = 'pct'; p.textContent = a.cpu.toFixed(1) + '%';
+        r.append(b, n, p); return r;
+      }));
+    } catch (e) { /* laptop service down: keep the last list */ }
+  }
+  refresh(); setInterval(refresh, 2000);
+  document.addEventListener('click', () => phonebox.goto('procs'));
+</script>

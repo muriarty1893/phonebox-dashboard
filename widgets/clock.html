@@ -1,0 +1,43 @@
+<style>
+  /* the time card: same type scale as PhoneBox's own cards (it replaces the frameless built-in clock) */
+  html, body { margin: 0; height: 100%; background: transparent; font-family: Roboto, system-ui, sans-serif; color: #f4f4f5; overflow: hidden; }
+  #w { height: 100%; box-sizing: border-box; padding: 2px 6px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .time { display: flex; align-items: flex-start; line-height: .9; }
+  #hm { font-size: 58px; font-weight: 200; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  #sec { font-size: 17px; font-weight: 400; color: #ff6a1a; margin: 4px 0 0 4px; font-variant-numeric: tabular-nums; }
+  #date { font-size: 15px; color: #d4d4d8; margin-top: 6px; white-space: nowrap; }
+  .wx { text-align: right; min-width: 0; }
+  #temp { font-size: 34px; font-weight: 300; line-height: 1; }
+  #desc { font-size: 14px; color: #d4d4d8; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #more { font-size: 13px; color: #8a8a93; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+<div id="w">
+  <div><div class="time"><span id="hm">--:--</span><span id="sec">--</span></div><div id="date"></div></div>
+  <div class="wx"><div id="temp"></div><div id="desc"></div><div id="more"></div></div>
+</div>
+<script>
+  const CITY = '__CITY__';
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, '0');
+  function tick() {
+    const d = new Date();
+    $('hm').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    $('sec').textContent = pad(d.getSeconds());
+    $('date').textContent = d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' });
+  }
+  tick(); setInterval(tick, 1000);
+  // WMO weather codes (Open-Meteo)
+  const WMO = [[0, 'Açık'], [1, 'Çoğunlukla açık'], [2, 'Parçalı bulutlu'], [3, 'Kapalı'], [48, 'Sisli'], [55, 'Çisenti'], [57, 'Dondurucu çisenti'],
+    [61, 'Hafif yağmur'], [63, 'Yağmur'], [65, 'Kuvvetli yağmur'], [67, 'Dondurucu yağmur'], [75, 'Kar'], [77, 'Kar taneleri'], [82, 'Sağanak'], [86, 'Kar sağanağı'], [99, 'Fırtına']];
+  const describe = (code) => (WMO.find(([max]) => code <= max) || [0, ''])[1];
+  phonebox.on('weather', (w) => {
+    const c = w && w.current;
+    if (!c) return;
+    $('temp').textContent = Math.round(c.temperature_2m) + '°';
+    $('desc').textContent = describe(c.weather_code) + ' · ' + CITY;
+    const d = w.daily, parts = [];
+    if (c.apparent_temperature != null) parts.push('Hissedilen ' + Math.round(c.apparent_temperature) + '°');
+    if (d && d.temperature_2m_max && d.temperature_2m_min) parts.push('↑' + Math.round(d.temperature_2m_max[0]) + '° ↓' + Math.round(d.temperature_2m_min[0]) + '°');
+    $('more').textContent = parts.join(' · ');
+  });
+</script>

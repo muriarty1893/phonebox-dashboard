@@ -1,0 +1,11 @@
+# Copy to ~/.config/phonebox-dashboard/config and edit.
+# Shell syntax; read by phone-usb-hook and by phone-audio.service (EnvironmentFile).
+
+# adb serial of the phone (adb devices -> the first column)
+PHONEBOX_SERIAL=your-device-serial
+
+# Optional: path to adb if it is not on PATH
+# PHONEBOX_ADB=/usr/bin/adb
+
+# Optional: extra ports to reverse, e.g. 8792 for the Watch Later hub
+# EXTRA_REVERSE="8792"

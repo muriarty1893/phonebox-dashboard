@@ -1,0 +1,94 @@
+<style>
+  /* matches PhoneBox's own cards (px sizes like theirs): small uppercase accent title, big value, thin slider */
+  html, body { margin: 0; height: 100%; background: transparent; font-family: Roboto, system-ui, sans-serif; color: #f4f4f5; overflow: hidden; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  #w { height: 100%; display: flex; flex-direction: column; justify-content: space-between; padding: 2px 4px; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .title { font-weight: 700; letter-spacing: .12em; font-size: 13px; color: #ff6a1a; text-transform: uppercase; white-space: nowrap; }
+  #route { font-size: 13px; color: #8a8a93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .main { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 0; }
+  #s { font-size: 24px; font-weight: 500; color: #f4f4f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #s.err { color: #ff6b6b; font-size: 16px; white-space: normal; }
+  #power { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; cursor: pointer; padding: 0;
+           background: #2a2a2e; color: #f4f4f5; display: grid; place-items: center; transition: background .2s, box-shadow .2s; }
+  #power svg { width: 20px; height: 20px; }
+  #power.on { background: #f4f4f5; color: #0b0b0c; box-shadow: 0 0 16px rgba(255, 106, 26, .35); }
+  #power.busy { opacity: .5; }
+  .vol { display: flex; align-items: center; gap: 10px; height: 24px; flex: none; }
+  .icon { flex: none; width: 26px; height: 26px; border: 0; background: none; color: #d4d4d8; padding: 0; cursor: pointer; display: grid; place-items: center; }
+  .icon svg { width: 22px; height: 22px; }
+  #mute.muted { color: #ff6b6b; }
+  #bar { position: relative; flex: 1; height: 24px; touch-action: none; cursor: pointer; }
+  #track, #fill { position: absolute; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; left: 0; }
+  #track { right: 0; background: #3f3f46; }
+  #fill { width: 0; background: #ff6a1a; transition: width .15s; }
+  #knob { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #f4f4f5; left: 0; transition: left .15s; }
+  #lv { flex: none; min-width: 28px; text-align: right; font-size: 14px; color: #d4d4d8; font-variant-numeric: tabular-nums; }
+</style>
+<div id="w">
+  <div class="head"><div class="title">Hoparlör</div><div id="route">…</div></div>
+  <div class="main">
+    <div id="s">…</div>
+    <button id="power" aria-label="Aç / kapat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></button>
+  </div>
+  <div class="vol">
+    <button id="mute" class="icon" aria-label="Sessiz"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    <div id="bar"><div id="track"></div><div id="fill"></div><div id="knob"></div></div>
+    <div id="lv">…</div>
+  </div>
+</div>
+<script>
+  // Remote control only: the sound itself is played by PulseAudio in Termux (Android's native audio),
+  // fed by the laptop's "Telefon" output. This box switches it and sets the phone's volume.
+  const HOST = 'http://127.0.0.1:8791';
+  const $ = (id) => document.getElementById(id);
+  const power = $('power'), st = $('s');
+  let on = false, busy = false, vbusy = false, dragging = false, vol = { level: 0, max: 15 };
+
+  function show(s) {
+    if (!s || s.error) {
+      st.textContent = s && s.error ? 'Açılamadı · Termux açık mı?' : 'Laptop servisine ulaşılamıyor';
+      st.className = 'err'; return;
+    }
+    on = s.on;
+    power.classList.toggle('on', on);
+    st.textContent = on ? 'Telefonda' : 'Kapalı';
+    st.className = '';
+    $('route').textContent = on ? 'laptop sesi → telefon' : 'laptop hoparlörü';
+  }
+  async function call(method, path) {
+    try { return await (await fetch(HOST + path, { method, cache: 'no-store' })).json(); } catch (e) { return null; }
+  }
+
+  power.addEventListener('click', async () => {
+    if (busy) return;
+    busy = true; power.classList.add('busy');
+    show(await call('POST', on ? '/off' : '/on'));
+    power.classList.remove('busy'); busy = false;
+  });
+
+  // ---- the phone's own media volume ----
+  function showVol(v) {
+    if (!v || v.error) { $('lv').textContent = '—'; return; }
+    vol = v;
+    const pct = Math.round(100 * v.level / v.max);
+    $('fill').style.width = pct + '%'; $('knob').style.left = pct + '%';
+    $('lv').textContent = String(pct);
+    $('mute').classList.toggle('muted', v.level === 0);
+    $('waves').style.display = v.level === 0 ? 'none' : '';
+  }
+  async function volume(q) { if (vbusy) return; vbusy = true; showVol(await call('POST', '/volume?' + q)); vbusy = false; }
+  $('mute').addEventListener('click', () => volume('mute=toggle'));
+  const bar = $('bar');
+  function levelAt(e) { const r = bar.getBoundingClientRect(); return Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * vol.max); }
+  bar.addEventListener('pointerdown', (e) => { dragging = true; bar.setPointerCapture(e.pointerId); showVol({ level: levelAt(e), max: vol.max }); });
+  bar.addEventListener('pointermove', (e) => { if (dragging) showVol({ level: levelAt(e), max: vol.max }); });
+  bar.addEventListener('pointerup', (e) => { if (!dragging) return; dragging = false; volume('level=' + levelAt(e)); });
+
+  // keep in step with the laptop (sound menu changes, unplug) and the phone's own volume buttons
+  async function refresh() {
+    if (!busy) show(await call('GET', '/status'));
+    if (!vbusy && !dragging) showVol(await call('GET', '/volume'));
+  }
+  refresh(); setInterval(refresh, 3000);
+</script>

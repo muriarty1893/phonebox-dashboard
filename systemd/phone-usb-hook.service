@@ -1,0 +1,11 @@
+[Unit]
+Description=Open Termux and PhoneBox when the phone is plugged in over USB
+After=phonebox.service
+
+[Service]
+ExecStart=%h/.local/bin/phone-usb-hook
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# When the phone is plugged in over USB: wake the screen, set up the adb reverse
+# tunnels the dashboard needs, start Termux services if they are down, and open
+# the PhoneBox panel. When it is unplugged: switch the laptop audio back.
+#
+# Config: ~/.config/phonebox-dashboard/config (shell syntax)
+#   PHONEBOX_SERIAL=...            required
+#   PHONEBOX_ADB=/path/to/adb      optional, defaults to adb on PATH
+#   EXTRA_REVERSE="8792"           optional extra reverse ports (space separated)
+
+set -u
+
+CONFIG="${PHONEBOX_DASHBOARD_CONFIG:-$HOME/.config/phonebox-dashboard/config}"
+# shellcheck source=/dev/null
+[ -f "$CONFIG" ] && . "$CONFIG"
+
+ADB="${PHONEBOX_ADB:-$(command -v adb || true)}"
+SERIAL="${PHONEBOX_SERIAL:-}"
+if [ -z "$ADB" ] || [ -z "$SERIAL" ]; then
+  echo "phone-usb-hook: set PHONEBOX_ADB and PHONEBOX_SERIAL in $CONFIG" >&2
+  exit 1
+fi
+
+REVERSE_PORTS="8791 ${EXTRA_REVERSE:-}"
+
+a() { "$ADB" -s "$SERIAL" "$@"; }
+
+reverse_once() {
+  for port in $REVERSE_PORTS; do
+    a reverse "tcp:$port" "tcp:$port" >/dev/null 2>&1 || true
+  done
+}
+
+reverse_ready() {
+  list=$(a reverse --list 2>/dev/null || true)
+  for port in $REVERSE_PORTS; do
+    case "$list" in
+      *"tcp:$port tcp:$port"*) ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
+while true; do
+  a wait-for-usb-device || { sleep 5; continue; }
+  sleep 2
+  a shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+  a shell wm dismiss-keyguard >/dev/null 2>&1 || true
+
+  # `adb reverse` can fail silently while the USB stack is still settling,
+  # so retry until every tunnel is listed.
+  tries=0
+  until reverse_ready || [ "$tries" -ge 15 ]; do
+    reverse_once
+    sleep 1
+    tries=$((tries + 1))
+  done
+  reverse_ready || echo "phone-usb-hook: reverse tunnels not ready after $tries tries" >&2
+
+  if a shell pidof runsvdir >/dev/null 2>&1; then
+    echo "phone plugged in: Termux services already running"
+  else
+    echo "phone plugged in: starting Termux"
+    for try in 1 2 3 4 5 6; do
+      a shell am force-stop com.termux >/dev/null 2>&1 || true
+      sleep 1
+      a shell am start -n com.termux/.app.TermuxActivity >/dev/null 2>&1 || true
+      for _ in 1 2 3 4 5; do
+        sleep 2
+        a shell pidof runsvdir >/dev/null 2>&1 && break 2
+      done
+      echo "  try $try: Termux services not up yet (phone may be locked)" >&2
+    done
+    a shell pidof runsvdir >/dev/null 2>&1 \
+      && echo "  Termux services are up" \
+      || echo "  gave up: unlock the phone and open Termux" >&2
+  fi
+
+  a shell am start -n net.oxog.phonebox.deskpanel/.MainActivity >/dev/null 2>&1 || true
+  a wait-for-usb-disconnect
+  echo "phone unplugged"
+  curl -s -X POST http://127.0.0.1:8791/off >/dev/null 2>&1 || true
+done

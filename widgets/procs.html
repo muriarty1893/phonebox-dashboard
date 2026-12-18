@@ -1,0 +1,91 @@
+<style>
+  /* Half of the İşlemler page: RAM (left) or CPU (right), with the apps using the most of it.
+     Rows slide to their new place when the order changes; bars and numbers glide. */
+  html, body { margin: 0; height: 100%; background: transparent; font-family: Roboto, system-ui, sans-serif; color: #f4f4f5; overflow: hidden; }
+  * { box-sizing: border-box; }
+  #w { height: 100%; display: flex; flex-direction: column; padding: 4px 6px; }
+  .head { flex: none; }
+  .top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .label { font-size: 14px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+  .big { font-size: 30px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .big small { font-size: 16px; color: #a1a1aa; font-weight: 400; margin-left: 4px; }
+  .meter { position: relative; height: 8px; border-radius: 4px; background: #27272a; overflow: hidden; margin: 8px 0 7px; display: flex; }
+  .meter i { display: block; height: 100%; transition: width .8s cubic-bezier(.2, .8, .2, 1); }
+  .facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: #a1a1aa; font-variant-numeric: tabular-nums; }
+  .facts b { color: #e4e4e7; font-weight: 500; }
+  .key { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+  .list { position: relative; flex: 1; min-height: 0; margin-top: 10px; border-top: 1px solid #27272a; }
+  .row { position: absolute; left: 0; right: 0; height: 34px; display: flex; align-items: center; gap: 10px; transition: transform .55s cubic-bezier(.2, .8, .2, 1), opacity .4s; }
+  .row.new { opacity: 0; }
+  .badge { flex: none; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #0b0b0c; }
+  .mid { flex: 1; min-width: 0; }
+  .name { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.1; }
+  .name small { color: #71717a; font-size: 12px; margin-left: 4px; }
+  .bar { height: 3px; border-radius: 2px; background: #27272a; margin-top: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 2px; transition: width .8s cubic-bezier(.2, .8, .2, 1); }
+  .val { flex: none; text-align: right; min-width: 64px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .val b { display: block; font-size: 15px; font-weight: 600; }
+  .val small { font-size: 12px; color: #71717a; }
+</style>
+<div id="w"><div class="head" id="head"></div><div class="list" id="list"></div></div>
+<script>
+  const KIND = '__KIND__'; // ram | cpu
+  const COLOR = KIND === 'ram' ? '#a78bfa' : '#2dd4bf';
+  const ROW = 38;
+  const COLORS = ['#a78bfa', '#38bdf8', '#f472b6', '#fbbf24', '#34d399', '#fb923c', '#94a3b8', '#f87171', '#e879f9', '#22d3ee'];
+  const color = (name) => COLORS[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
+  const mem = (mb) => mb >= 1024 ? (mb / 1024).toFixed(1).replace('.', ',') + ' GB' : Math.round(mb) + ' MB';
+  const gb = (g) => g.toFixed(1).replace('.', ',') + ' GB';
+  const head = document.getElementById('head'), list = document.getElementById('list');
+  const rows = new Map();
+
+  function header(d) {
+    if (KIND === 'ram') {
+      const m = d.mem; if (!m) return;
+      const used = 100 * m.usedGb / m.totalGb, cache = Math.min(100 - used, 100 * m.cacheGb / m.totalGb);
+      head.innerHTML = `<div class="top"><span class="label" style="color:${COLOR}">RAM</span><span class="big">${gb(m.usedGb)}<small>/ ${gb(m.totalGb)} · %${Math.round(used)}</small></span></div>
+        <div class="meter"><i style="width:${used}%;background:${COLOR}"></i><i style="width:${cache}%;background:#5b4f8a"></i></div>
+        <div class="facts"><span><span class="key" style="background:${COLOR}"></span>Kullanılan <b>${gb(m.usedGb)}</b></span><span><span class="key" style="background:#5b4f8a"></span>Önbellek <b>${gb(m.cacheGb)}</b></span>
+        <span>Boşta <b>${gb(m.availGb)}</b></span><span>Swap <b>${gb(m.swapUsedGb)}</b> / ${gb(m.swapTotalGb)}</span></div>`;
+    } else {
+      const load = d.load ? d.load.map((x) => x.toFixed(2).replace('.', ',')).join(' · ') : '–';
+      head.innerHTML = `<div class="top"><span class="label" style="color:${COLOR}">CPU</span><span class="big">%${Math.round(d.total)}<small>${d.mhz ? (d.mhz / 1000).toFixed(2).replace('.', ',') + ' GHz' : ''}</small></span></div>
+        <div class="meter"><i style="width:${Math.min(100, d.total)}%;background:${COLOR}"></i></div>
+        <div class="facts"><span><b>${d.cores}</b> çekirdek</span><span>Yük <b>${load}</b></span><span><b>${d.procs}</b> işlem</span></div>`;
+    }
+  }
+
+  function render(d) {
+    header(d);
+    const apps = [...(d.all || d.apps || [])].sort((a, b) => KIND === 'ram' ? b.memMb - a.memMb : b.cpu - a.cpu || b.memMb - a.memMb);
+    const fit = Math.max(3, Math.floor((list.clientHeight - 6) / ROW));
+    const shown = apps.slice(0, fit);
+    const max = Math.max(KIND === 'ram' ? 1 : 0.1, ...shown.map((a) => KIND === 'ram' ? a.memMb : a.cpu));
+    const seen = new Set();
+    shown.forEach((a, i) => {
+      seen.add(a.name);
+      let r = rows.get(a.name);
+      if (!r) {
+        r = document.createElement('div'); r.className = 'row new';
+        r.innerHTML = `<span class="badge" style="background:${color(a.name)}">${a.name[0].toUpperCase()}</span><div class="mid"><div class="name"></div><div class="bar"><i style="width:0;background:${COLOR}"></i></div></div><div class="val"><b></b><small></small></div>`;
+        r.style.transform = `translateY(${i * ROW + 6}px)`;
+        list.append(r); rows.set(a.name, r);
+        requestAnimationFrame(() => r.classList.remove('new'));
+      }
+      r.style.transform = `translateY(${i * ROW + 6}px)`;
+      r.querySelector('.name').innerHTML = '';
+      r.querySelector('.name').append(a.name);
+      if (a.count > 1) { const s = document.createElement('small'); s.textContent = '×' + a.count; r.querySelector('.name').append(s); }
+      r.querySelector('.bar i').style.width = (100 * (KIND === 'ram' ? a.memMb : a.cpu) / max) + '%';
+      r.querySelector('.val b').textContent = KIND === 'ram' ? mem(a.memMb) : '%' + a.cpu.toFixed(1).replace('.', ',');
+      r.querySelector('.val small').textContent = KIND === 'ram' ? 'CPU %' + a.cpu.toFixed(1).replace('.', ',') : mem(a.memMb);
+    });
+    for (const [name, r] of rows) if (!seen.has(name)) { r.classList.add('new'); rows.delete(name); setTimeout(() => r.remove(), 400); }
+  }
+
+  async function refresh() {
+    try { render(await (await fetch('http://127.0.0.1:8791/procs', { cache: 'no-store' })).json()); } catch (e) { /* laptop service away: keep the last view */ }
+  }
+  // the two halves refresh a moment apart, not together
+  setTimeout(() => { refresh(); setInterval(refresh, 2000); }, KIND === 'cpu' ? 700 : 0);
+</script>
